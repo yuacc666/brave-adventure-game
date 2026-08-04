@@ -30,13 +30,16 @@ export default function Home() {
   const menuMusicRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    setSave(readSave());
-    try {
-      const raw = localStorage.getItem(SETTINGS_KEY);
-      if (raw) setSettings({ ...defaultSettings, ...JSON.parse(raw) });
-    } catch {
-      // Keep safe defaults when browser storage is unavailable.
-    }
+    const frame = requestAnimationFrame(() => {
+      setSave(readSave());
+      try {
+        const raw = localStorage.getItem(SETTINGS_KEY);
+        if (raw) setSettings({ ...defaultSettings, ...JSON.parse(raw) });
+      } catch {
+        // Keep safe defaults when browser storage is unavailable.
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {

@@ -28,6 +28,7 @@ type Player = PlayerSave & {
   shield: number; hpPotions: number; mpPotions: number; combo: number; comboTimer: number; name: string; color: string;
   moduleIndex: number; attackDuration: number; attackHit: boolean; moduleHeld: boolean; skillPose: number; skillPoseTimer: number;
   pickupTimer: number; pickupHeld: boolean; safeX: number; safeY: number; safeTimer: number; airDodgeUsed: boolean;
+  jumpHeld: boolean;
   backpack: GearItem[];
 };
 
@@ -38,6 +39,27 @@ type Loot = { id: number; x: number; y: number; vy: number; kind: "xp" | "hp" | 
 type Effect = { x: number; y: number; life: number; maxLife: number; kind: "slash" | "hit" | "level" | "heal" | "dodge" | "burst"; color: string; size: number };
 type Platform = { x: number; y: number; w: number; h: number };
 type FloatingText = { x: number; y: number; text: string; color: string; life: number };
+type GameState = {
+  players: Player[];
+  enemies: Enemy[];
+  projectiles: Projectile[];
+  loot: Loot[];
+  effects: Effect[];
+  texts: FloatingText[];
+  camera: number;
+  time: number;
+  bossSpawned: boolean;
+  bossDead: boolean;
+  checkpoint: number;
+  shake: number;
+  banner: string;
+  scale: (typeof difficultyScale)[Difficulty];
+};
+type HudState = {
+  players: Player[];
+  boss: { hp: number; maxHp: number; phase: number } | null;
+  progress: number;
+};
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -68,7 +90,7 @@ const spawnPlan: { kind: EnemyKind; x: number; y?: number }[] = [
 function makePlayer(id: number, saved?: PlayerSave): Player {
   const base: PlayerSave = saved ?? { level: 1, xp: 0, maxHp: 120, maxMp: 80, attack: 18, defense: 8, crit: 5, gearScore: 0 };
   const spawnX = 150 + id * 60;
-  return { ...base, id, x: spawnX, y: 480, vx: 0, vy: 0, w: 38, h: 68, hp: base.maxHp, mp: base.maxMp, facing: 1, grounded: false, jumps: 0, attackTimer: 0, skillTimers: [0,0,0,0], dodgeTimer: 0, invincible: 0, hurtTimer: 0, shield: 0, hpPotions: 2, mpPotions: 2, combo: 0, comboTimer: 0, name: id === 0 ? "晨星勇者" : "苍蓝勇者", color: id === 0 ? "#f4bd58" : "#65c9ee", moduleIndex: base.moduleIndex ?? 0, attackDuration: .25, attackHit: true, moduleHeld: false, skillPose: 0, skillPoseTimer: 0, pickupTimer: 0, pickupHeld: false, safeX: spawnX, safeY: 480, safeTimer: 0, airDodgeUsed: false, backpack: base.inventory ?? [] };
+  return { ...base, id, x: spawnX, y: 480, vx: 0, vy: 0, w: 38, h: 68, hp: base.maxHp, mp: base.maxMp, facing: 1, grounded: false, jumps: 0, attackTimer: 0, skillTimers: [0,0,0,0], dodgeTimer: 0, invincible: 0, hurtTimer: 0, shield: 0, hpPotions: 2, mpPotions: 2, combo: 0, comboTimer: 0, name: id === 0 ? "晨星勇者" : "苍蓝勇者", color: id === 0 ? "#f4bd58" : "#65c9ee", moduleIndex: base.moduleIndex ?? 0, attackDuration: .25, attackHit: true, moduleHeld: false, skillPose: 0, skillPoseTimer: 0, pickupTimer: 0, pickupHeld: false, safeX: spawnX, safeY: 480, safeTimer: 0, airDodgeUsed: false, jumpHeld: false, backpack: base.inventory ?? [] };
 }
 
 function makeEnemy(kind: EnemyKind, x: number, y = GROUND_Y): Enemy {
@@ -90,10 +112,8 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
   settingsOpen: boolean; closeSettings: () => void; updateSettings: (value: Settings) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef<any>(null);
   const settingsRef = useRef(settings);
-  const [hud, setHud] = useState<any>(null);
-  const [paused, setPaused] = useState(false);
+  const [hud, setHud] = useState<HudState | null>(null);
   const [intro, setIntro] = useState(true);
   const [gameOver, setGameOver] = useState(false);
   const [victory, setVictory] = useState(false);
@@ -104,6 +124,8 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
   const audioRef = useRef<AudioContext | null>(null);
   const musicRef = useRef<HTMLAudioElement | null>(null);
   const initialSaveRef = useRef(initialSave);
+  const retryCheckpointRef = useRef(120);
+  const paused = settingsOpen;
   const flagsRef = useRef({ paused, intro, gameOver, victory, settingsOpen });
   const onSaveRef = useRef(onSave);
 
@@ -142,27 +164,29 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
 
   const createState = useCallback(() => {
     const scale = difficultyScale[difficulty];
-    const enemies = spawnPlan.map(s => makeEnemy(s.kind, s.x, s.y));
+    const checkpoint = retryCheckpointRef.current;
+    const enemies = spawnPlan.filter(s => s.x >= checkpoint - 180).map(s => makeEnemy(s.kind, s.x, s.y));
     enemies.forEach((e: Enemy) => { e.hp *= scale.hp; e.maxHp = e.hp; e.attack *= scale.damage; });
     const p1save = initialSaveRef.current?.player1;
     const p2save = initialSaveRef.current?.player2;
     const players = [makePlayer(0, p1save)]; if (mode === "coop") players.push(makePlayer(1, p2save));
-    return { players, enemies, projectiles: [] as Projectile[], loot: [] as Loot[], effects: [] as Effect[], texts: [] as FloatingText[], camera: 0, time: 0, bossSpawned: false, bossDead: false, checkpoint: 120, respawnCount: 0, shake: 0, banner: "晨曦低语森林", lastSave: 0, scale };
+    if (checkpoint > 120) players.forEach((p, index) => { p.x = checkpoint + index * 60; p.y = 480; p.safeX = p.x; p.safeY = p.y; });
+    return { players, enemies, projectiles: [], loot: [], effects: [], texts: [], camera: 0, time: 0, bossSpawned: false, bossDead: false, checkpoint, shake: 0, banner: checkpoint > 120 ? "古树圣坛 · 重新集结" : "晨曦低语森林", scale } satisfies GameState;
   }, [difficulty, mode]);
 
-  const saveProgress = useCallback((state: any, cleared = false) => {
+  const saveProgress = useCallback((state: GameState, cleared = false) => {
     const pack = (p: Player): PlayerSave => ({ level: p.level, xp: p.xp, maxHp: p.maxHp, maxMp: p.maxMp, attack: p.attack, defense: p.defense, crit: p.crit, gearScore: p.gearScore, moduleIndex: p.moduleIndex, inventory: p.backpack });
-    onSaveRef.current({ version: 1, timestamp: Date.now(), mode, difficulty, cleared: cleared || Boolean(initialSaveRef.current?.cleared), player1: pack(state.players[0]), player2: state.players[1] ? pack(state.players[1]) : undefined });
+    const nextSave: SaveData = { version: 1, timestamp: Date.now(), mode, difficulty, cleared: cleared || Boolean(initialSaveRef.current?.cleared), player1: pack(state.players[0]), player2: state.players[1] ? pack(state.players[1]) : undefined };
+    initialSaveRef.current = nextSave;
+    onSaveRef.current(nextSave);
   }, [difficulty, mode]);
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => { keysRef.current.add(e.code); if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault(); if (e.code === "Escape" && !intro && !gameOver && !victory) { setPaused(v => !v); onSettings(); } };
+    const down = (e: KeyboardEvent) => { keysRef.current.add(e.code); if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault(); if (e.code === "Escape" && !intro && !gameOver && !victory && !settingsOpen) onSettings(); };
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.code);
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [gameOver, intro, onSettings, victory]);
-
-  useEffect(() => { if (settingsOpen) setPaused(true); else if (!intro && !gameOver && !victory) setPaused(false); }, [settingsOpen, intro, gameOver, victory]);
+  }, [gameOver, intro, onSettings, settingsOpen, victory]);
 
   useEffect(() => {
     const canvas = canvasRef.current; if (!canvas) return;
@@ -172,7 +196,7 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
     const enemyArt = new Image(); enemyArt.src = enemyArtUrl;
     const sporeArt = new Image(); sporeArt.src = sporeArtUrl;
     const lootArt = new Image(); lootArt.src = lootArtUrl;
-    const state = createState(); stateRef.current = state;
+    const state = createState();
     let raf = 0; let last = performance.now(); let hudClock = 0; let stopped = false;
 
     const damagePlayer = (p: Player, amount: number, sourceX: number) => {
@@ -327,8 +351,8 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
       if (p.attackTimer > 0 && !p.attackHit && p.attackTimer <= p.attackDuration*.57) resolveBasicHit(p);
       if (p.hurtTimer<=0) { const accel=left?-1:right?1:0; if(accel){p.vx=accel*(p.invincible>0&&p.dodgeTimer>1.48?500:230);p.facing=accel}else p.vx*=Math.pow(.001,dt); }
       if (dodge && p.dodgeTimer<=0 && (p.grounded||!p.airDodgeUsed)) { p.dodgeTimer=1.8;p.invincible=.28;p.vx=p.facing*540;if(!p.grounded)p.airDodgeUsed=true;state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:.28,maxLife:.28,kind:"dodge",color:p.color,size:55});playSfx(dodgeSoundUrl,.75); }
-      if (jump && !(p as any).jumpHeld && (p.grounded||p.jumps<2)) { p.vy=p.grounded?-470:-420;p.grounded=false;p.jumps++;tone(360,.08,"square"); }
-      (p as any).jumpHeld=jump;
+      if (jump && !p.jumpHeld && (p.grounded||p.jumps<2)) { p.vy=p.grounded?-470:-420;p.grounded=false;p.jumps++;tone(360,.08,"square"); }
+      p.jumpHeld=jump;
       if (swap && !p.moduleHeld && p.attackTimer<=0) { p.moduleIndex=(p.moduleIndex+1)%modules.length;p.moduleHeld=true;p.combo=0;p.comboTimer=0;state.texts.push({x:p.x+p.w/2,y:p.y-18,text:`切换：${modules[p.moduleIndex].name}`,color:modules[p.moduleIndex].color,life:1.25});tone(590,.16,"sine");saveProgress(state); }
       if (!swap) p.moduleHeld=false;
       if (basic) attack(p,0); if(s1)attack(p,1);if(s2)attack(p,2);if(s3)attack(p,3);if(s4)attack(p,4);
@@ -365,7 +389,7 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
       state.players.forEach((p:Player)=>updatePlayer(p,dt));state.enemies.forEach((e:Enemy)=>updateEnemy(e,dt));
       const lead=Math.max(...state.players.map((p:Player)=>p.x));
       if(lead>4850&&!state.bossSpawned){const b=makeEnemy("boss",5350);b.hp*=state.scale.hp;b.maxHp=b.hp;b.attack*=state.scale.damage;state.enemies.push(b);state.bossSpawned=true;state.banner="腐化核心 · 森冠守卫";tone(82,.6,"sawtooth")}
-      if(lead>3050)state.checkpoint=3150;
+      if(lead>3050&&state.checkpoint<3150){state.checkpoint=3150;retryCheckpointRef.current=3150;state.texts.push({x:3150,y:455,text:"古树圣坛 · 检查点已激活",color:"#ffe07b",life:2.2});saveProgress(state)}
       for(const pr of state.projectiles){pr.life-=dt;pr.x+=pr.vx*dt;pr.y+=pr.vy*dt;pr.vy+=pr.friendly?0:160*dt;if(pr.friendly){for(const e of state.enemies){if(!e.dead&&Math.hypot(pr.x-(e.x+e.w/2),pr.y-(e.y+e.h/2))<pr.radius+Math.max(e.w,e.h)*.38){const owner=state.players[pr.owner??0];damageEnemy(e,pr.damage,false,owner.x);pr.life=0;break}}}else{for(const p of state.players){if(p.hp>0&&Math.hypot(pr.x-(p.x+p.w/2),pr.y-(p.y+p.h/2))<pr.radius+24){damagePlayer(p,pr.damage,pr.x);pr.life=0;break}}}}
       state.projectiles=state.projectiles.filter((p:Projectile)=>p.life>0);
       for(const l of state.loot){
@@ -469,7 +493,7 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
     raf=requestAnimationFrame(loop);return()=>{stopped=true;cancelAnimationFrame(raf)};
   }, [createState, playSfx, runId, saveProgress, tone]);
 
-  const restart = () => { setGameOver(false); setVictory(false); setIntro(false); setPaused(false); stateRef.current=null; setRunId(value => value + 1); };
+  const restart = () => { setGameOver(false); setVictory(false); setIntro(false); setRunId(value => value + 1); };
   const touchButton = (action:string,label:string) => <button onPointerDown={(e)=>{e.preventDefault();touchRef.current.add(action)}} onPointerUp={()=>touchRef.current.delete(action)} onPointerCancel={()=>touchRef.current.delete(action)}>{label}</button>;
 
   return (
