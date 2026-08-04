@@ -3,11 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GameCanvas, { type Difficulty, type GameMode, type SaveData } from "./game/GameCanvas";
 import SettingsModal, { type GameSettings } from "./components/SettingsModal";
+import menuMusicUrl from "../游戏音乐/主菜单/menu_morning_departure_v1.wav?url";
 
 const SAVE_KEY = "hero-adventure-save-v1";
 const SETTINGS_KEY = "hero-adventure-settings-v1";
-const menuMusicUrl = new URL("../游戏音乐/主菜单/menu_morning_departure_v1.wav", import.meta.url).href;
-
 const defaultSettings: GameSettings = { music: true, musicVolume: 45, soundVolume: 70, controls: "modern" };
 
 function readSave(): SaveData | null {

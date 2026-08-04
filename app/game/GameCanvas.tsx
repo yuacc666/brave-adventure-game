@@ -2,6 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import SettingsModal, { type GameSettings as Settings } from "../components/SettingsModal";
+import heroArtUrl from "../../人物素材图/10_交付导出/Desktop_1x/ch01_hero_actions_v2.png?url";
+import enemyArtUrl from "../../人物素材图/10_交付导出/Desktop_1x/ch01_enemies_atlas_v1.png?url";
+import sporeArtUrl from "../../人物素材图/10_交付导出/Desktop_1x/ch01_spore_archer_v1.png?url";
+import lootArtUrl from "../../人物素材图/10_交付导出/Desktop_1x/ch01_loot_atlas_v1.png?url";
+import forestMusicUrl from "../../游戏音乐/第一章地图/ch01_singing_forest_v1.wav?url";
+import bossMusicUrl from "../../游戏音乐/BOSS战/ch01_forest_crown_trial_v1.wav?url";
+import victoryMusicUrl from "../../游戏音乐/结算与短旋律/victory_v1.wav?url";
+import levelMusicUrl from "../../游戏音乐/结算与短旋律/level_up_v1.wav?url";
+import pickupXpUrl from "../../游戏音效/掉落拾取/pickup_xp_v1.wav?url";
+import pickupHpUrl from "../../游戏音效/掉落拾取/pickup_hp_v1.wav?url";
+import pickupMpUrl from "../../游戏音效/掉落拾取/pickup_mp_v1.wav?url";
+import pickupGearUrl from "../../游戏音效/掉落拾取/pickup_gear_v1.wav?url";
+import dodgeSoundUrl from "../../游戏音效/主角动作/dodge_v1.wav?url";
 
 export type GameMode = "single" | "coop";
 export type Difficulty = "easy" | "normal" | "hard";
@@ -32,21 +45,12 @@ const WORLD_W = 6200;
 const GROUND_Y = 580;
 const XP_NEED = (level: number) => 80 + 20 * (level - 1);
 const difficultyScale = { easy: { hp: .78, damage: .72, loot: .9 }, normal: { hp: 1, damage: 1, loot: 1 }, hard: { hp: 1.25, damage: 1.15, loot: 1.15 } };
-const heroArtUrl = new URL("../../人物素材图/10_交付导出/Desktop_1x/ch01_hero_actions_v2.png", import.meta.url).href;
-const enemyArtUrl = new URL("../../人物素材图/10_交付导出/Desktop_1x/ch01_enemies_atlas_v1.png", import.meta.url).href;
-const sporeArtUrl = new URL("../../人物素材图/10_交付导出/Desktop_1x/ch01_spore_archer_v1.png", import.meta.url).href;
-const lootArtUrl = new URL("../../人物素材图/10_交付导出/Desktop_1x/ch01_loot_atlas_v1.png", import.meta.url).href;
-const forestMusicUrl = new URL("../../游戏音乐/第一章地图/ch01_singing_forest_v1.wav", import.meta.url).href;
-const bossMusicUrl = new URL("../../游戏音乐/BOSS战/ch01_forest_crown_trial_v1.wav", import.meta.url).href;
-const victoryMusicUrl = new URL("../../游戏音乐/结算与短旋律/victory_v1.wav", import.meta.url).href;
-const levelMusicUrl = new URL("../../游戏音乐/结算与短旋律/level_up_v1.wav", import.meta.url).href;
 const pickupSounds = {
-  xp: new URL("../../游戏音效/掉落拾取/pickup_xp_v1.wav", import.meta.url).href,
-  hp: new URL("../../游戏音效/掉落拾取/pickup_hp_v1.wav", import.meta.url).href,
-  mp: new URL("../../游戏音效/掉落拾取/pickup_mp_v1.wav", import.meta.url).href,
-  gear: new URL("../../游戏音效/掉落拾取/pickup_gear_v1.wav", import.meta.url).href,
+  xp: pickupXpUrl,
+  hp: pickupHpUrl,
+  mp: pickupMpUrl,
+  gear: pickupGearUrl,
 };
-const dodgeSoundUrl = new URL("../../游戏音效/主角动作/dodge_v1.wav", import.meta.url).href;
 
 const platforms: Platform[] = [
   { x: 0, y: GROUND_Y, w: WORLD_W, h: 160 },
