@@ -6,12 +6,13 @@ import SettingsModal, { type GameSettings as Settings } from "../components/Sett
 export type GameMode = "single" | "coop";
 export type Difficulty = "easy" | "normal" | "hard";
 
-type PlayerSave = { level: number; xp: number; maxHp: number; maxMp: number; attack: number; defense: number; crit: number; gearScore: number };
+type PlayerSave = { level: number; xp: number; maxHp: number; maxMp: number; attack: number; defense: number; crit: number; gearScore: number; moduleIndex?: number };
 export type SaveData = { version: 1; timestamp: number; mode: GameMode; difficulty: Difficulty; cleared: boolean; player1: PlayerSave; player2?: PlayerSave };
 type Player = PlayerSave & {
   id: number; x: number; y: number; vx: number; vy: number; w: number; h: number; hp: number; mp: number; facing: number;
   grounded: boolean; jumps: number; attackTimer: number; skillTimers: number[]; dodgeTimer: number; invincible: number; hurtTimer: number;
   shield: number; hpPotions: number; mpPotions: number; combo: number; comboTimer: number; name: string; color: string;
+  moduleIndex: number; attackDuration: number; attackHit: boolean; moduleHeld: boolean; skillPose: number; skillPoseTimer: number;
 };
 
 type EnemyKind = "slime" | "wolf" | "spore" | "beetle" | "elite" | "boss";
@@ -30,8 +31,7 @@ const XP_NEED = (level: number) => 80 + 20 * (level - 1);
 const difficultyScale = { easy: { hp: .78, damage: .72, loot: .9 }, normal: { hp: 1, damage: 1, loot: 1 }, hard: { hp: 1.25, damage: 1.15, loot: 1.15 } };
 
 const platforms: Platform[] = [
-  { x: 0, y: GROUND_Y, w: 1120, h: 160 }, { x: 1200, y: GROUND_Y, w: 920, h: 160 }, { x: 2180, y: GROUND_Y, w: 1040, h: 160 },
-  { x: 3290, y: GROUND_Y, w: 930, h: 160 }, { x: 4300, y: GROUND_Y, w: 1900, h: 160 },
+  { x: 0, y: GROUND_Y, w: WORLD_W, h: 160 },
   { x: 640, y: 450, w: 230, h: 22 }, { x: 1360, y: 420, w: 260, h: 22 }, { x: 1840, y: 475, w: 190, h: 22 },
   { x: 2400, y: 410, w: 260, h: 22 }, { x: 2850, y: 460, w: 220, h: 22 }, { x: 3440, y: 430, w: 230, h: 22 },
   { x: 3820, y: 360, w: 210, h: 22 }, { x: 4470, y: 460, w: 220, h: 22 },
@@ -45,7 +45,7 @@ const spawnPlan: { kind: EnemyKind; x: number; y?: number }[] = [
 
 function makePlayer(id: number, saved?: PlayerSave): Player {
   const base = saved ?? { level: 1, xp: 0, maxHp: 120, maxMp: 80, attack: 18, defense: 8, crit: 5, gearScore: 0 };
-  return { ...base, id, x: 150 + id * 60, y: 480, vx: 0, vy: 0, w: 42, h: 68, hp: base.maxHp, mp: base.maxMp, facing: 1, grounded: false, jumps: 0, attackTimer: 0, skillTimers: [0,0,0], dodgeTimer: 0, invincible: 0, hurtTimer: 0, shield: 0, hpPotions: 2, mpPotions: 2, combo: 0, comboTimer: 0, name: id === 0 ? "晨星勇者" : "苍蓝勇者", color: id === 0 ? "#f4bd58" : "#65c9ee" };
+  return { ...base, id, x: 150 + id * 60, y: 480, vx: 0, vy: 0, w: 46, h: 72, hp: base.maxHp, mp: base.maxMp, facing: 1, grounded: false, jumps: 0, attackTimer: 0, skillTimers: [0,0,0], dodgeTimer: 0, invincible: 0, hurtTimer: 0, shield: 0, hpPotions: 2, mpPotions: 2, combo: 0, comboTimer: 0, name: id === 0 ? "晨星勇者" : "苍蓝勇者", color: id === 0 ? "#f4bd58" : "#65c9ee", moduleIndex: base.moduleIndex ?? 0, attackDuration: .25, attackHit: true, moduleHeld: false, skillPose: 0, skillPoseTimer: 0 };
 }
 
 function makeEnemy(kind: EnemyKind, x: number, y = GROUND_Y): Enemy {
@@ -82,8 +82,10 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
   const musicTimer = useRef<number | null>(null);
   const initialSaveRef = useRef(initialSave);
   const flagsRef = useRef({ paused, intro, gameOver, victory, settingsOpen });
+  const onSaveRef = useRef(onSave);
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
+  useEffect(() => { onSaveRef.current = onSave; }, [onSave]);
   useEffect(() => { flagsRef.current = { paused, intro, gameOver, victory, settingsOpen }; }, [paused, intro, gameOver, victory, settingsOpen]);
 
   const tone = useCallback((frequency: number, duration = .08, type: OscillatorType = "square") => {
@@ -115,9 +117,9 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
   }, [difficulty, mode]);
 
   const saveProgress = useCallback((state: any, cleared = false) => {
-    const pack = (p: Player): PlayerSave => ({ level: p.level, xp: p.xp, maxHp: p.maxHp, maxMp: p.maxMp, attack: p.attack, defense: p.defense, crit: p.crit, gearScore: p.gearScore });
-    onSave({ version: 1, timestamp: Date.now(), mode, difficulty, cleared: cleared || Boolean(initialSaveRef.current?.cleared), player1: pack(state.players[0]), player2: state.players[1] ? pack(state.players[1]) : undefined });
-  }, [difficulty, mode, onSave]);
+    const pack = (p: Player): PlayerSave => ({ level: p.level, xp: p.xp, maxHp: p.maxHp, maxMp: p.maxMp, attack: p.attack, defense: p.defense, crit: p.crit, gearScore: p.gearScore, moduleIndex: p.moduleIndex });
+    onSaveRef.current({ version: 1, timestamp: Date.now(), mode, difficulty, cleared: cleared || Boolean(initialSaveRef.current?.cleared), player1: pack(state.players[0]), player2: state.players[1] ? pack(state.players[1]) : undefined });
+  }, [difficulty, mode]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => { keysRef.current.add(e.code); if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault(); if (e.code === "Escape" && !intro && !gameOver && !victory) { setPaused(v => !v); onSettings(); } };
@@ -131,6 +133,8 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
   useEffect(() => {
     const canvas = canvasRef.current; if (!canvas) return;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
+    const stageArt = new Image(); stageArt.src = "/art/forest-stage.png";
+    const heroArt = new Image(); heroArt.src = "/art/hero-sprites.png";
     const state = createState(); stateRef.current = state;
     let raf = 0; let last = performance.now(); let hudClock = 0; let stopped = false;
 
@@ -179,21 +183,47 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
       }
     };
 
+    const modules = [
+      { name: "疾风连刃", hits: 4, durations: [.18,.18,.21,.3], powers: [.62,.68,.78,1.18], range: 82, color: "#fff0a2" },
+      { name: "破岩重刃", hits: 3, durations: [.32,.36,.48], powers: [1.05,1.28,1.72], range: 108, color: "#ffb56e" },
+      { name: "奥术剑锋", hits: 3, durations: [.23,.25,.34], powers: [.72,.82,1.05], range: 94, color: "#73e7ff" },
+    ];
+
+    const resolveBasicHit = (p: Player) => {
+      const mod = modules[p.moduleIndex]; const step = Math.max(0, p.combo - 1);
+      const range = mod.range + (p.combo === mod.hits ? 18 : 0);
+      const hitbox = { x: p.facing > 0 ? p.x + p.w - 7 : p.x - range + 7, y: p.y + 2, w: range, h: p.h - 2 };
+      state.effects.push({ x: p.facing > 0 ? p.x+p.w+34 : p.x-34, y: p.y+34, life: .22, maxLife: .22, kind: "slash", color: mod.color, size: range*.8 });
+      state.enemies.forEach((e: Enemy) => {
+        if (!e.dead && rectsOverlap(hitbox,e)) {
+          const crit = Math.random()*100 < p.crit;
+          damageEnemy(e, p.attack*mod.powers[step]*(crit?1.6:1), crit, p.x);
+        }
+      });
+      if (p.moduleIndex === 2 && p.combo === mod.hits) state.projectiles.push({x:p.x+p.w/2,y:p.y+32,vx:p.facing*520,vy:0,radius:14,damage:p.attack*.72,friendly:true,color:mod.color,life:.9,owner:p.id});
+      p.attackHit = true; state.shake = p.moduleIndex === 1 && p.combo === mod.hits ? 6 : 2;
+      tone(290 + p.combo*55 - p.moduleIndex*30, .09, p.moduleIndex === 1 ? "sawtooth" : "square");
+    };
+
     const attack = (p: Player, special = 0) => {
       if (special === 0) {
-        if (p.attackTimer > 0) return; p.attackTimer = .3; p.combo = p.comboTimer > 0 ? (p.combo % 3) + 1 : 1; p.comboTimer = .65;
-        const range = 72 + (p.combo === 3 ? 22 : 0); const hitbox = { x: p.facing > 0 ? p.x + p.w - 4 : p.x - range + 4, y: p.y + 8, w: range, h: p.h - 12 };
-        state.effects.push({ x: p.facing > 0 ? p.x+p.w+25 : p.x-25, y: p.y+32, life: .18, maxLife: .18, kind: "slash", color: p.color, size: 60 });
-        state.enemies.forEach((e: Enemy) => { if (!e.dead && rectsOverlap(hitbox,e)) { const crit = Math.random()*100 < p.crit; damageEnemy(e, p.attack*(p.combo===3?1.25:.78)*(crit?1.6:1), crit, p.x); } });
-        tone(260 + p.combo*45, .07);
-      } else if (special === 1 && p.skillTimers[0] <= 0 && p.mp >= 12) {
-        p.mp -= 12; p.skillTimers[0] = 4; state.projectiles.push({ x:p.x+p.w/2, y:p.y+28, vx:p.facing*600, vy:0, radius:22, damage:p.attack*1.5, friendly:true, color:p.color, life:1.2, owner:p.id });
-        state.effects.push({x:p.x+p.w/2,y:p.y+30,life:.35,maxLife:.35,kind:"burst",color:p.color,size:55}); tone(440,.18,"triangle");
-      } else if (special === 2 && p.skillTimers[1] <= 0 && p.mp >= 24) {
-        p.mp -= 24; p.skillTimers[1] = 9; state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:.65,maxLife:.65,kind:"burst",color:"#98f1dd",size:135});
-        state.enemies.forEach((e: Enemy)=>{const dx=e.x+e.w/2-(p.x+p.w/2),dy=e.y+e.h/2-(p.y+p.h/2);if(!e.dead&&Math.hypot(dx,dy)<150)damageEnemy(e,p.attack*2.1,false,p.x)}); tone(330,.4,"sawtooth");
-      } else if (special === 3 && p.skillTimers[2] <= 0 && p.mp >= 28) {
-        p.mp -= 28; p.skillTimers[2] = 14; p.shield = p.maxHp*.18; state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:1,maxLife:1,kind:"level",color:"#80dfff",size:88}); tone(520,.35,"sine");
+        if (p.attackTimer > 0) return;
+        const mod = modules[p.moduleIndex];
+        p.combo = p.comboTimer > 0 ? (p.combo % mod.hits) + 1 : 1;
+        p.comboTimer = .58; p.attackDuration = mod.durations[p.combo-1]; p.attackTimer = p.attackDuration; p.attackHit = false;
+        p.vx += p.facing * (p.moduleIndex === 1 ? 26 : 48);
+        tone(170 + p.combo*25, .045, "triangle");
+      } else if (special === 1 && p.skillTimers[0] <= 0 && p.mp >= 10) {
+        p.mp -= 10; p.skillTimers[0] = .65; p.attackTimer = 0; p.attackHit = true; p.skillPose = 6; p.skillPoseTimer = .28;
+        state.projectiles.push({ x:p.x+p.w/2, y:p.y+28, vx:p.facing*720, vy:0, radius:24, damage:p.attack*1.45, friendly:true, color:"#fbe394", life:1.1, owner:p.id });
+        state.effects.push({x:p.x+p.w/2+p.facing*30,y:p.y+30,life:.3,maxLife:.3,kind:"burst",color:"#fbe394",size:68}); tone(470,.15,"triangle");
+      } else if (special === 2 && p.skillTimers[1] <= 0 && p.mp >= 18) {
+        p.mp -= 18; p.skillTimers[1] = 1.5; p.attackTimer = 0; p.attackHit = true; p.skillPose = 5; p.skillPoseTimer = .36;
+        state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:.55,maxLife:.55,kind:"burst",color:"#98f1dd",size:145});
+        state.enemies.forEach((e: Enemy)=>{const dx=e.x+e.w/2-(p.x+p.w/2),dy=e.y+e.h/2-(p.y+p.h/2);if(!e.dead&&Math.hypot(dx,dy)<158)damageEnemy(e,p.attack*1.75,false,p.x)}); tone(350,.3,"sawtooth");
+      } else if (special === 3 && p.skillTimers[2] <= 0 && p.mp >= 24) {
+        p.mp -= 24; p.skillTimers[2] = 5; p.attackTimer = 0; p.attackHit = true; p.skillPose = 4; p.skillPoseTimer = .4; p.shield = Math.max(p.shield,p.maxHp*.2);
+        state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:.8,maxLife:.8,kind:"level",color:"#80dfff",size:92}); tone(540,.28,"sine");
       }
     };
 
@@ -207,12 +237,16 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
       const s1 = keys.has(isP1?"KeyU":"Numpad4") || (isP1 && touch.has("skill1"));
       const s2 = keys.has(isP1?"KeyI":"Numpad5") || (isP1 && touch.has("skill2"));
       const s3 = keys.has(isP1?"KeyO":"Numpad6") || (isP1 && touch.has("skill3"));
+      const swap = keys.has(isP1?"KeyC":"Numpad0");
       if (p.hp<=0) return;
-      p.attackTimer-=dt;p.dodgeTimer-=dt;p.invincible-=dt;p.hurtTimer-=dt;p.comboTimer-=dt;p.skillTimers=p.skillTimers.map(v=>v-dt);p.mp=Math.min(p.maxMp,p.mp+p.maxMp*.01*dt);
+      p.attackTimer-=dt;p.dodgeTimer-=dt;p.invincible-=dt;p.hurtTimer-=dt;p.comboTimer-=dt;p.skillPoseTimer-=dt;p.skillTimers=p.skillTimers.map(v=>v-dt);p.mp=Math.min(p.maxMp,p.mp+p.maxMp*.03*dt);
+      if (p.attackTimer > 0 && !p.attackHit && p.attackTimer <= p.attackDuration*.57) resolveBasicHit(p);
       if (p.hurtTimer<=0) { const accel=left?-1:right?1:0; if(accel){p.vx=accel*(p.invincible>0&&p.dodgeTimer>2.7?480:230);p.facing=accel}else p.vx*=Math.pow(.001,dt); }
       if (dodge && p.dodgeTimer<=0) { p.dodgeTimer=3.2;p.invincible=.32;p.vx=p.facing*520;state.effects.push({x:p.x+p.w/2,y:p.y+p.h/2,life:.3,maxLife:.3,kind:"dodge",color:p.color,size:55});tone(190,.12,"triangle"); }
       if (jump && !(p as any).jumpHeld && (p.grounded||p.jumps<2)) { p.vy=p.grounded?-470:-420;p.grounded=false;p.jumps++;tone(360,.08,"square"); }
       (p as any).jumpHeld=jump;
+      if (swap && !p.moduleHeld && p.attackTimer<=0) { p.moduleIndex=(p.moduleIndex+1)%modules.length;p.moduleHeld=true;p.combo=0;p.comboTimer=0;state.texts.push({x:p.x+p.w/2,y:p.y-18,text:`切换：${modules[p.moduleIndex].name}`,color:modules[p.moduleIndex].color,life:1.25});tone(590,.16,"sine");saveProgress(state); }
+      if (!swap) p.moduleHeld=false;
       if (basic) attack(p,0); if(s1)attack(p,1);if(s2)attack(p,2);if(s3)attack(p,3);
       if(keys.has(isP1?"Digit1":"Numpad7")&&p.hpPotions>0&&p.hp<p.maxHp){p.hpPotions--;p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.3);keys.delete(isP1?"Digit1":"Numpad7");state.effects.push({x:p.x,y:p.y,life:.7,maxLife:.7,kind:"heal",color:"#62e899",size:50})}
       if(keys.has(isP1?"Digit2":"Numpad8")&&p.mpPotions>0&&p.mp<p.maxMp){p.mpPotions--;p.mp=Math.min(p.maxMp,p.mp+p.maxMp*.35);keys.delete(isP1?"Digit2":"Numpad8")}
@@ -260,21 +294,25 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
     };
 
     const drawBackground = () => {
-      const cam=state.camera;const sky=ctx.createLinearGradient(0,0,0,HEIGHT);sky.addColorStop(0,"#111f35");sky.addColorStop(.55,"#375a59");sky.addColorStop(1,"#8a9b64");ctx.fillStyle=sky;ctx.fillRect(0,0,WIDTH,HEIGHT);
-      ctx.fillStyle="#e8bd68";ctx.globalAlpha=.8;ctx.beginPath();ctx.arc(1030-cam*.03,112,58,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-      for(let layer=0;layer<3;layer++){ctx.fillStyle=["#294a50","#1d3e3e","#18322e"][layer];const speed=[.08,.18,.32][layer];const base=[380,455,525][layer];ctx.beginPath();ctx.moveTo(0,HEIGHT);for(let x=-100;x<WIDTH+150;x+=140){const wx=x+cam*speed;const top=base-Math.sin(wx*.007+layer)*45-(layer*18);ctx.lineTo(x,top);ctx.lineTo(x+38,top-100-layer*12);ctx.lineTo(x+75,top);ctx.lineTo(x+140,top+15)}ctx.lineTo(WIDTH,HEIGHT);ctx.fill()}
-      ctx.fillStyle="rgba(182,222,176,.09)";for(let i=0;i<12;i++){const x=((i*237-cam*.18)%1500+1500)%1500-100;ctx.beginPath();ctx.arc(x,260+(i%4)*55,45+(i%3)*18,0,Math.PI*2);ctx.fill()}
+      if(stageArt.complete&&stageArt.naturalWidth){ctx.drawImage(stageArt,0,0,WIDTH,HEIGHT);const shade=ctx.createLinearGradient(0,0,0,HEIGHT);shade.addColorStop(0,"rgba(5,35,39,.04)");shade.addColorStop(.68,"rgba(6,31,27,.02)");shade.addColorStop(1,"rgba(2,16,17,.28)");ctx.fillStyle=shade;ctx.fillRect(0,0,WIDTH,HEIGHT);return;}
+      const cam=state.camera;const sky=ctx.createLinearGradient(0,0,0,HEIGHT);sky.addColorStop(0,"#092c3a");sky.addColorStop(.46,"#3f8f79");sky.addColorStop(1,"#d1cb72");ctx.fillStyle=sky;ctx.fillRect(0,0,WIDTH,HEIGHT);
+      const sun=ctx.createRadialGradient(1030-cam*.025,105,5,1030-cam*.025,105,170);sun.addColorStop(0,"#fffbd1");sun.addColorStop(.28,"#f8dc77aa");sun.addColorStop(1,"#f8dc7700");ctx.fillStyle=sun;ctx.fillRect(820,0,420,330);
+      ctx.globalAlpha=.28;ctx.fillStyle="#e8ffce";for(let i=0;i<9;i++){const x=((i*283-cam*.06)%1700+1700)%1700-180;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+130,0);ctx.lineTo(x+360,560);ctx.lineTo(x+250,560);ctx.fill()}ctx.globalAlpha=1;
+      for(let layer=0;layer<4;layer++){ctx.fillStyle=["#2a8178","#22665e","#164c47","#103830"][layer];const speed=[.05,.11,.21,.33][layer];const base=[365,420,478,535][layer];ctx.beginPath();ctx.moveTo(-100,HEIGHT);for(let x=-150;x<WIDTH+190;x+=125){const wx=x+cam*speed;const top=base-Math.sin(wx*.006+layer)*35-layer*12;ctx.lineTo(x,top);ctx.quadraticCurveTo(x+30,top-120-layer*14,x+57,top);ctx.quadraticCurveTo(x+88,top-75,x+125,top+8)}ctx.lineTo(WIDTH+100,HEIGHT);ctx.fill()}
+      ctx.fillStyle="rgba(183,255,193,.14)";for(let i=0;i<17;i++){const x=((i*197-cam*.16)%1500+1500)%1500-100;ctx.beginPath();ctx.arc(x,210+(i%5)*58,24+(i%4)*11,0,Math.PI*2);ctx.fill()}
+      for(let i=0;i<28;i++){const x=((i*173-cam*.24)%1420+1420)%1420-70;const y=130+(i*71)%390;ctx.fillStyle=i%3===0?"#bffb7b":"#7ee9bc";ctx.globalAlpha=.35+.25*Math.sin(state.time*2+i);ctx.beginPath();ctx.arc(x,y,2+(i%2),0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
     };
 
     const drawWorld = () => {
       const cam=state.camera;ctx.save();ctx.translate(-cam+(Math.random()-.5)*state.shake,(Math.random()-.5)*state.shake);
-      for(const p of platforms){ctx.fillStyle="#2c4934";ctx.fillRect(p.x,p.y,p.w,p.h);ctx.fillStyle="#5e8150";ctx.fillRect(p.x,p.y,p.w,10);ctx.fillStyle="#8caf62";for(let x=p.x+12;x<p.x+p.w;x+=34)ctx.fillRect(x,p.y-5,18,7)}
-      for(let x=240;x<WORLD_W;x+=430){ctx.fillStyle="#173128";ctx.fillRect(x,340,38,240);ctx.fillStyle="#285039";ctx.beginPath();ctx.arc(x+18,330,80,0,Math.PI*2);ctx.fill();ctx.fillStyle="#376949";ctx.beginPath();ctx.arc(x-20,310,48,0,Math.PI*2);ctx.fill()}
+      for(const p of platforms){const elevated=p.y<GROUND_Y;if(!elevated&&stageArt.complete)continue;const soil=ctx.createLinearGradient(0,p.y,0,p.y+p.h);soil.addColorStop(0,"#435b34");soil.addColorStop(.35,"#263d2e");soil.addColorStop(1,"#14251f");ctx.globalAlpha=elevated?1:.72;ctx.fillStyle=soil;ctx.fillRect(p.x,p.y,p.w,p.h);ctx.fillStyle="#91c94e";ctx.fillRect(p.x,p.y-2,p.w,11);ctx.fillStyle="#c0df68";for(let x=p.x+6;x<p.x+p.w;x+=22){ctx.beginPath();ctx.moveTo(x,p.y+3);ctx.lineTo(x+7,p.y-8-(x%3)*2);ctx.lineTo(x+12,p.y+4);ctx.fill()}ctx.globalAlpha=1}
+      if(!stageArt.complete)for(let x=210;x<WORLD_W;x+=390){const sway=Math.sin(state.time*.4+x)*3;ctx.strokeStyle="#173b2c";ctx.lineWidth=34;ctx.beginPath();ctx.moveTo(x,590);ctx.quadraticCurveTo(x-30+sway,430,x+8,285);ctx.stroke();ctx.strokeStyle="#296044";ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(x-5,470);ctx.quadraticCurveTo(x+48,390,x+78,330);ctx.stroke();ctx.fillStyle="#2f7047";for(let i=0;i<7;i++){ctx.beginPath();ctx.ellipse(x-55+i*21,300+(i%3)*22,50,32,i*.17,0,Math.PI*2);ctx.fill()}}
+      for(let x=120;x<WORLD_W;x+=155){ctx.fillStyle=x%310===0?"#75d98b":"#e3c94f";ctx.beginPath();ctx.arc(x,GROUND_Y-9,3,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#4c8a49";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,GROUND_Y-7);ctx.lineTo(x,GROUND_Y+2);ctx.stroke()}
       ctx.fillStyle="#c9b678";ctx.fillRect(4860,335,18,245);ctx.fillStyle="#efe1a1";ctx.beginPath();ctx.moveTo(4878,345);ctx.lineTo(4960,380);ctx.lineTo(4878,420);ctx.fill();
-      state.loot.forEach((l:Loot)=>{ctx.save();ctx.translate(l.x,l.y);ctx.rotate(state.time*2);ctx.fillStyle=l.kind==="hp"?"#f05f68":l.kind==="mp"?"#5aa9ff":["","#70e797","#65b8ff","#c47dff"][l.quality];ctx.fillRect(-9,-9,18,18);ctx.strokeStyle="#fff5ce";ctx.strokeRect(-9,-9,18,18);ctx.restore()});
+      state.loot.forEach((l:Loot)=>{ctx.save();ctx.translate(l.x,l.y+Math.sin(state.time*4+l.x)*3);ctx.rotate(state.time*1.5);const color=l.kind==="hp"?"#ff5c68":l.kind==="mp"?"#4fb7ff":["","#70e797","#65b8ff","#c47dff"][l.quality];ctx.shadowColor=color;ctx.shadowBlur=18;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(11,0);ctx.lineTo(0,12);ctx.lineTo(-11,0);ctx.closePath();ctx.fill();ctx.strokeStyle="#fff8c9";ctx.lineWidth=2;ctx.stroke();ctx.restore()});
       state.enemies.forEach((e:Enemy)=>drawEnemy(ctx,e));state.players.forEach((p:Player)=>drawPlayer(ctx,p));
       state.projectiles.forEach((p:Projectile)=>{ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=14;ctx.beginPath();ctx.arc(p.x,p.y,p.radius,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0});
-      state.effects.forEach((e:Effect)=>{const alpha=e.life/e.maxLife;ctx.globalAlpha=alpha;ctx.strokeStyle=e.color;ctx.lineWidth=e.kind==="slash"?10:5;ctx.beginPath();if(e.kind==="slash")ctx.arc(e.x,e.y,e.size*.65,-1.4,1.4);else ctx.arc(e.x,e.y,e.size*(1.2-alpha*.5),0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1});
+      state.effects.forEach((e:Effect)=>{const alpha=e.life/e.maxLife;ctx.globalAlpha=alpha;ctx.strokeStyle=e.color;ctx.shadowColor=e.color;ctx.shadowBlur=e.kind==="slash"?18:10;ctx.lineWidth=e.kind==="slash"?16:5;ctx.beginPath();if(e.kind==="slash")ctx.arc(e.x,e.y,e.size*.65,-1.55,1.45);else ctx.arc(e.x,e.y,e.size*(1.2-alpha*.5),0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;ctx.globalAlpha=1});
       state.texts.forEach((t:FloatingText)=>{ctx.fillStyle=t.color;ctx.font="bold 18px Arial";ctx.textAlign="center";ctx.fillText(t.text,t.x,t.y)});
       ctx.restore();
       if(state.time<3.5){ctx.fillStyle="rgba(10,20,26,.72)";ctx.fillRect(WIDTH/2-210,86,420,62);ctx.fillStyle="#f7e5ad";ctx.textAlign="center";ctx.font="700 25px Arial";ctx.fillText(state.banner,WIDTH/2,124)}
@@ -282,19 +320,44 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
 
     const drawEnemy = (c:CanvasRenderingContext2D,e:Enemy) => {
       if(e.dead)return;c.save();c.translate(e.x+e.w/2,e.y+e.h/2);c.scale(e.facing,1);if(e.hurt>0)c.globalAlpha=.55;
-      if(e.kind==="slime"){c.fillStyle="#73c46c";c.beginPath();c.ellipse(0,8,e.w/2,e.h/2-2,0,Math.PI,Math.PI*2);c.lineTo(e.w/2,e.h/2);c.lineTo(-e.w/2,e.h/2);c.fill();c.fillStyle="#152b25";c.fillRect(8,-1,6,8)}
-      else if(e.kind==="wolf"){c.fillStyle="#9a6d59";c.fillRect(-28,-13,50,34);c.beginPath();c.moveTo(15,-14);c.lineTo(32,-28);c.lineTo(30,3);c.fill();c.fillStyle="#e9c766";c.fillRect(20,-9,6,5);c.strokeStyle="#6d4a3d";c.lineWidth=7;c.beginPath();c.moveTo(-20,18);c.lineTo(-22,31);c.moveTo(12,18);c.lineTo(14,31);c.stroke()}
-      else if(e.kind==="spore"){c.fillStyle="#8061a0";c.fillRect(-9,-5,18,34);c.fillStyle="#b78bd0";c.beginPath();c.ellipse(0,-8,28,18,0,0,Math.PI*2);c.fill();c.fillStyle="#e5d085";c.fillRect(8,-12,5,5)}
-      else if(e.kind==="beetle"){c.fillStyle="#466b54";c.beginPath();c.ellipse(0,5,31,25,0,0,Math.PI*2);c.fill();c.strokeStyle="#a5c06a";c.lineWidth=5;c.beginPath();c.moveTo(0,-18);c.lineTo(0,26);c.stroke()}
-      else if(e.kind==="elite"){c.fillStyle="#65435e";c.fillRect(-33,-32,66,72);c.fillStyle="#9bd275";c.beginPath();c.arc(0,-35,25,0,Math.PI*2);c.fill();c.fillStyle="#f3d268";c.fillRect(8,-40,8,7);c.strokeStyle="#c48a55";c.lineWidth=9;c.beginPath();c.moveTo(22,-6);c.lineTo(48,30);c.stroke()}
-      else{c.fillStyle="#4a5c39";c.fillRect(-58,-60,116,132);c.fillStyle="#71904c";c.beginPath();c.arc(0,-58,55,0,Math.PI*2);c.fill();c.fillStyle="#c5e770";c.fillRect(14,-68,13,10);c.strokeStyle="#846441";c.lineWidth=20;c.beginPath();c.moveTo(-50,-20);c.lineTo(-85,54);c.moveTo(50,-20);c.lineTo(85,54);c.stroke();c.strokeStyle="#9d6d4d";c.lineWidth=8;for(let i=-2;i<=2;i++){c.beginPath();c.moveTo(i*20,-95);c.lineTo(i*25,-125-Math.abs(i)*7);c.stroke()}}
+      c.strokeStyle="#122920";c.lineWidth=4;c.lineJoin="round";
+      if(e.kind==="slime"){const bounce=Math.sin(state.time*5+e.id)*2;c.fillStyle="#75dc69";c.beginPath();c.moveTo(-e.w/2,e.h/2);c.quadraticCurveTo(-e.w*.46,-e.h*.2+bounce,0,-e.h*.38+bounce);c.quadraticCurveTo(e.w*.46,-e.h*.2+bounce,e.w/2,e.h/2);c.closePath();c.fill();c.stroke();c.fillStyle="#b8f58b";c.beginPath();c.ellipse(-10,-7+bounce,8,5,-.5,0,Math.PI*2);c.fill();c.fillStyle="#183326";c.beginPath();c.arc(10,-2,4,0,Math.PI*2);c.fill();c.beginPath();c.arc(-7,0,3,0,Math.PI*2);c.fill()}
+      else if(e.kind==="wolf"){c.fillStyle="#3f4540";c.beginPath();c.ellipse(-4,4,30,19,0,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#68715d";c.beginPath();c.moveTo(12,-8);c.lineTo(34,-25);c.lineTo(31,12);c.lineTo(13,13);c.closePath();c.fill();c.stroke();c.fillStyle="#94bf51";c.beginPath();c.moveTo(-15,-13);c.lineTo(-6,-28);c.lineTo(2,-11);c.fill();c.fillStyle="#f0d74b";c.beginPath();c.arc(25,-7,3,0,Math.PI*2);c.fill();c.strokeStyle="#27352d";c.lineWidth=7;c.beginPath();c.moveTo(-19,16);c.lineTo(-24,30);c.moveTo(12,17);c.lineTo(16,30);c.stroke()}
+      else if(e.kind==="spore"){c.fillStyle="#e9d1b0";c.beginPath();c.roundRect(-10,-5,20,37,8);c.fill();c.stroke();c.fillStyle="#b24f5b";c.beginPath();c.ellipse(0,-10,30,20,0,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#ffe5b5";for(let i=-1;i<=1;i++){c.beginPath();c.arc(i*11,-13+(i%2)*5,4,0,Math.PI*2);c.fill()}c.fillStyle="#ffe562";c.beginPath();c.arc(8,7,3,0,Math.PI*2);c.fill()}
+      else if(e.kind==="beetle"){c.fillStyle="#405d4d";c.beginPath();c.ellipse(0,5,33,26,0,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#759664";c.beginPath();c.ellipse(-9,0,18,21,-.2,0,Math.PI*2);c.fill();c.strokeStyle="#b8d36e";c.lineWidth=4;c.beginPath();c.moveTo(2,-19);c.lineTo(2,28);c.stroke();c.strokeStyle="#233b31";c.beginPath();c.moveTo(24,-9);c.lineTo(37,-20);c.moveTo(25,2);c.lineTo(40,5);c.stroke()}
+      else if(e.kind==="elite"){c.fillStyle="#754a42";c.beginPath();c.roundRect(-35,-24,70,65,12);c.fill();c.stroke();c.fillStyle="#c64d42";c.beginPath();c.ellipse(0,-31,39,27,0,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#f6d38d";for(let i=-2;i<=2;i++){c.beginPath();c.arc(i*13,-35+(i%2)*7,5,0,Math.PI*2);c.fill()}c.fillStyle="#ffdd63";c.beginPath();c.arc(12,-6,5,0,Math.PI*2);c.fill();c.strokeStyle="#c19a56";c.lineWidth=9;c.beginPath();c.moveTo(25,-4);c.lineTo(48,34);c.stroke()}
+      else{const glow=c.createRadialGradient(0,-12,3,0,-12,48);glow.addColorStop(0,"#baff64");glow.addColorStop(.22,"#55b95b");glow.addColorStop(1,"#2f533600");c.fillStyle=glow;c.fillRect(-60,-72,120,120);c.fillStyle="#4b663a";c.beginPath();c.roundRect(-58,-54,116,127,20);c.fill();c.stroke();c.fillStyle="#77944a";c.beginPath();c.ellipse(0,-58,57,49,0,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#c4f067";c.beginPath();c.arc(18,-64,7,0,Math.PI*2);c.fill();c.fillStyle="#1a2d20";c.beginPath();c.arc(-18,-64,6,0,Math.PI*2);c.fill();c.strokeStyle="#7c5c3b";c.lineWidth=18;c.beginPath();c.moveTo(-50,-20);c.lineTo(-83,56);c.moveTo(50,-20);c.lineTo(83,56);c.stroke();c.lineWidth=8;for(let i=-2;i<=2;i++){c.beginPath();c.moveTo(i*20,-91);c.quadraticCurveTo(i*30,-125,i*35+(i<0?-14:14),-139-Math.abs(i)*5);c.stroke()}}
       c.restore();
       if(e.elite){c.fillStyle="rgba(13,20,20,.75)";c.fillRect(e.x,e.y-17,e.w,7);c.fillStyle=e.kind==="boss"?"#c86c62":"#c983b2";c.fillRect(e.x,e.y-17,e.w*clamp(e.hp/e.maxHp,0,1),7)}
     };
 
     const drawPlayer = (c:CanvasRenderingContext2D,p:Player) => {
-      if(p.hp<=0){c.globalAlpha=.35}c.save();c.translate(p.x+p.w/2,p.y+p.h/2);c.scale(p.facing,1);if(p.invincible>0&&Math.floor(state.time*20)%2===0)c.globalAlpha=.45;
-      c.fillStyle="#252c3b";c.fillRect(-15,1,30,31);c.fillStyle=p.color;c.fillRect(-17,-23,34,30);c.fillStyle="#f1d2aa";c.beginPath();c.arc(0,-29,15,0,Math.PI*2);c.fill();c.fillStyle="#5c382e";c.fillRect(-17,-42,34,11);c.fillStyle="#fff1c2";c.fillRect(7,-32,4,4);c.strokeStyle="#dce7ed";c.lineWidth=5;c.beginPath();c.moveTo(14,-2);c.lineTo(32,-24);c.stroke();c.strokeStyle="#151d2a";c.lineWidth=7;c.beginPath();c.moveTo(-8,31);c.lineTo(-10,38);c.moveTo(9,31);c.lineTo(11,38);c.stroke();c.restore();c.globalAlpha=1;
+      if(heroArt.complete&&heroArt.naturalWidth){
+        let frame=0;
+        if(p.dodgeTimer>2.82)frame=7;
+        else if(p.skillPoseTimer>0)frame=p.skillPose;
+        else if(p.attackTimer>0){const progress=1-clamp(p.attackTimer/p.attackDuration,0,1);frame=progress<.43?4:5;}
+        else if(!p.grounded)frame=3;
+        else if(Math.abs(p.vx)>30)frame=1+(Math.floor(state.time*10)%2);
+        const cellW=Math.floor(heroArt.naturalWidth/4),cellH=Math.floor(heroArt.naturalHeight/2);
+        const sourceY=Math.floor(frame/4)===0?0:heroArt.naturalHeight-cellH;
+        const dw=154,dh=174,dx=-dw/2,dy=-dh+101;
+        c.save();c.translate(p.x+p.w/2,p.y+p.h/2);c.scale(p.facing,1);
+        if(p.hp<=0)c.globalAlpha=.35;else if(p.invincible>0&&Math.floor(state.time*20)%2===0)c.globalAlpha=.45;
+        c.drawImage(heroArt,(frame%4)*cellW,sourceY,cellW,cellH,dx,dy,dw,dh);
+        c.restore();c.globalAlpha=1;
+        if(p.shield>0){c.strokeStyle="#70dafa";c.lineWidth=3;c.beginPath();c.arc(p.x+p.w/2,p.y+p.h/2,48,0,Math.PI*2);c.stroke()}
+        return;
+      }
+      const moving=Math.abs(p.vx)>30&&p.grounded;const step=moving?Math.sin(state.time*15+p.id)*7:0;const bob=moving?Math.abs(Math.sin(state.time*15))*2:0;
+      const attacking=p.attackTimer>0;const progress=attacking?1-clamp(p.attackTimer/p.attackDuration,0,1):0;const windup=progress<.34;const swordAngle=attacking?(windup?-2.35+progress*1.5:-1.84+(progress-.34)*4.3):-.72;
+      if(p.hp<=0)c.globalAlpha=.35;c.save();c.translate(p.x+p.w/2,p.y+p.h/2+bob);c.scale(p.facing,1);if(p.invincible>0&&Math.floor(state.time*20)%2===0)c.globalAlpha=.45;c.lineJoin="round";c.strokeStyle="#142329";c.lineWidth=4;
+      c.strokeStyle="#18262a";c.lineWidth=8;c.beginPath();c.moveTo(-8,24);c.lineTo(-10+step,37);c.moveTo(8,24);c.lineTo(10-step,37);c.stroke();
+      c.strokeStyle=p.id===0?"#157d80":"#3e75a7";c.lineWidth=6;c.beginPath();c.moveTo(-15,-15);c.quadraticCurveTo(-35-Math.abs(p.vx)*.04,-18+Math.sin(state.time*8)*4,-48-Math.abs(p.vx)*.05,-7);c.stroke();
+      c.fillStyle="#f1ede0";c.beginPath();c.roundRect(-18,-20,36,46,9);c.fill();c.strokeStyle="#46382d";c.lineWidth=4;c.stroke();c.fillStyle=p.id===0?"#b68137":"#3d78a6";c.fillRect(-18,5,36,12);c.strokeRect(-18,5,36,12);c.fillStyle="#d7af59";c.beginPath();c.moveTo(-18,-17);c.lineTo(0,-27);c.lineTo(18,-17);c.lineTo(13,-2);c.lineTo(-13,-2);c.closePath();c.fill();c.stroke();
+      c.fillStyle="#f2c89d";c.beginPath();c.arc(0,-34,17,0,Math.PI*2);c.fill();c.stroke();c.fillStyle="#5a3427";c.beginPath();c.moveTo(-18,-39);c.lineTo(-8,-54);c.lineTo(-3,-45);c.lineTo(7,-57);c.lineTo(9,-45);c.lineTo(21,-48);c.lineTo(14,-31);c.quadraticCurveTo(0,-43,-18,-32);c.closePath();c.fill();c.stroke();c.fillStyle="#fff4c0";c.beginPath();c.arc(7,-35,3,0,Math.PI*2);c.fill();c.fillStyle="#25323a";c.beginPath();c.arc(8,-35,1.5,0,Math.PI*2);c.fill();
+      c.save();c.translate(10,-5);c.rotate(swordAngle);c.strokeStyle="#4a3028";c.lineWidth=8;c.beginPath();c.moveTo(0,0);c.lineTo(14,0);c.stroke();const blade=c.createLinearGradient(12,0,62,0);blade.addColorStop(0,"#6f8791");blade.addColorStop(.45,"#eaf9f3");blade.addColorStop(1,p.moduleIndex===2?"#67e5ff":p.moduleIndex===1?"#ffc37c":"#fff1aa");c.fillStyle=blade;c.strokeStyle="#26353b";c.lineWidth=3;c.beginPath();c.moveTo(10,-7);c.lineTo(62,-4);c.lineTo(74,0);c.lineTo(62,5);c.lineTo(10,7);c.closePath();c.fill();c.stroke();c.fillStyle="#c59a43";c.fillRect(7,-12,6,24);c.restore();
+      c.restore();c.globalAlpha=1;
       if(p.shield>0){c.strokeStyle="#70dafa";c.lineWidth=3;c.beginPath();c.arc(p.x+p.w/2,p.y+p.h/2,44,0,Math.PI*2);c.stroke()}
     };
 
@@ -313,11 +376,21 @@ export default function GameCanvas({ mode, difficulty, initialSave, settings, on
         <div className="player-huds">{hud.players.map((p:Player)=><div className="player-hud" key={p.id}><div className="portrait" style={{borderColor:p.color}}>P{p.id+1}</div><div className="bars"><div className="hud-name"><strong>{p.name}</strong><span>Lv.{p.level}</span></div><div className="bar hp"><i style={{width:`${Math.max(0,p.hp/p.maxHp*100)}%`}}/><b>{Math.ceil(Math.max(0,p.hp))}/{Math.ceil(p.maxHp)}</b></div><div className="bar mp"><i style={{width:`${p.mp/p.maxMp*100}%`}}/><b>{Math.ceil(p.mp)}/{Math.ceil(p.maxMp)}</b></div><div className="xp-line"><i style={{width:`${p.level>=5?100:p.xp/XP_NEED(p.level)*100}%`}}/></div></div></div>)}</div>
         <div className="chapter-progress"><span>营地</span><i><b style={{width:`${hud.progress*100}%`}}/></i><span>森冠</span></div>
         {hud.boss&&<div className="boss-bar"><span>森冠守卫 · 格鲁姆</span><i><b style={{width:`${Math.max(0,hud.boss.hp/hud.boss.maxHp*100)}%`}}/></i><small>阶段 {hud.boss.phase}</small></div>}
-        <div className="skill-dock"><div><kbd>J</kbd><span>连斩</span></div><div><kbd>U</kbd><span>弧光斩</span></div><div><kbd>I</kbd><span>旋风</span></div><div><kbd>O</kbd><span>护盾</span></div><div><kbd>K</kbd><span>闪避</span></div><div className="potion red"><kbd>1</kbd><span>×{hud.players[0].hpPotions}</span></div><div className="potion blue"><kbd>2</kbd><span>×{hud.players[0].mpPotions}</span></div></div>
+        <div className="combat-rack">
+          <div className="module-chip"><kbd>C</kbd><span>{["疾风连刃","破岩重刃","奥术剑锋"][hud.players[0].moduleIndex]}</span></div>
+          <div className="rack-slots">
+            <div className="rack-slot basic"><kbd>J</kbd><strong>斩</strong><small>连击</small></div>
+            <div className="rack-slot gold"><i style={{height:`${clamp(hud.players[0].skillTimers[0]/.65,0,1)*100}%`}}/><kbd>U</kbd><strong>弧</strong><small>{hud.players[0].skillTimers[0]>0?hud.players[0].skillTimers[0].toFixed(1):"10 MP"}</small></div>
+            <div className="rack-slot mint"><i style={{height:`${clamp(hud.players[0].skillTimers[1]/1.5,0,1)*100}%`}}/><kbd>I</kbd><strong>旋</strong><small>{hud.players[0].skillTimers[1]>0?hud.players[0].skillTimers[1].toFixed(1):"18 MP"}</small></div>
+            <div className="rack-slot blue"><i style={{height:`${clamp(hud.players[0].skillTimers[2]/5,0,1)*100}%`}}/><kbd>O</kbd><strong>盾</strong><small>{hud.players[0].skillTimers[2]>0?hud.players[0].skillTimers[2].toFixed(1):"24 MP"}</small></div>
+            <div className="rack-slot dodge"><i style={{height:`${clamp(hud.players[0].dodgeTimer/3.2,0,1)*100}%`}}/><kbd>K</kbd><strong>闪</strong><small>{hud.players[0].dodgeTimer>0?hud.players[0].dodgeTimer.toFixed(1):"就绪"}</small></div>
+            <div className="quick-potions"><span className="hp-vial"><kbd>1</kbd> ×{hud.players[0].hpPotions}</span><span className="mp-vial"><kbd>2</kbd> ×{hud.players[0].mpPotions}</span></div>
+          </div>
+        </div>
         <button className="pause-button" onClick={onSettings}>Ⅱ</button>
       </div>}
-      {intro&&<div className="story-overlay"><section><p className="eyebrow">第一章</p><h1>晨曦低语森林</h1><p>森林核心正在被荆棘吞噬。越过溪谷与古树，找到腐化源头。</p><div className="control-guide"><span><kbd>A D</kbd>移动</span><span><kbd>W</kbd>二段跳</span><span><kbd>J</kbd>攻击</span><span><kbd>K</kbd>闪避</span></div><button className="primary" onClick={()=>{setIntro(false);tone(420,.2,"sine")}}>开始冒险</button></section></div>}
-      {help&&!intro&&!gameOver&&!victory&&<div className="help-toast">跟随金色旗帜前进 · 击败怪物会自动获得经验 <button onClick={()=>setHelp(false)}>知道了</button></div>}
+      {intro&&<div className="story-overlay"><section><p className="eyebrow">第一章</p><h1>晨曦低语森林</h1><p>森林核心正在被荆棘吞噬。越过溪谷与古树，找到腐化源头。</p><div className="control-guide"><span><kbd>A D</kbd>移动</span><span><kbd>W</kbd>二段跳</span><span><kbd>J</kbd>连击</span><span><kbd>C</kbd>切换攻击模组</span><span><kbd>U I O</kbd>连续技能</span><span><kbd>K</kbd>闪避</span></div><button className="primary" onClick={()=>{setIntro(false);tone(420,.2,"sine")}}>开始冒险</button></section></div>}
+      {help&&!intro&&!gameOver&&!victory&&<div className="help-toast">按 C 切换三套攻击模组 · 技能可在魔法充足时快速衔接 <button onClick={()=>setHelp(false)}>知道了</button></div>}
       {gameOver&&<div className="story-overlay"><section><p className="eyebrow warning">冒险暂歇</p><h1>勇者倒下了</h1><p>失败不会损失等级和装备。重整旗鼓，再试一次。</p><button className="primary" onClick={restart}>从检查点重试</button><button className="text-button" onClick={onExit}>返回主菜单</button></section></div>}
       {victory&&<div className="story-overlay victory"><section><p className="eyebrow">森林重现晨光</p><h1>第一章完成</h1><p>森冠守卫恢复了神智。第二章「沉没水晶遗迹」将在后续版本开放。</p><div className="reward-line"><span>章节通关</span><strong>进度已自动保存</strong></div><button className="primary" onClick={onExit}>返回主菜单</button></section></div>}
       <div className="touch-controls"><div className="touch-move">{touchButton("left","◀")}{touchButton("right","▶")}</div><div className="touch-actions">{touchButton("skill1","技")}{touchButton("dodge","闪")}{touchButton("attack","斩")}{touchButton("jump","跃")}</div></div>
