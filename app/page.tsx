@@ -3,17 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GameCanvas, { type Difficulty, type GameMode, type SaveData } from "./game/GameCanvas";
 import SettingsModal, { type GameSettings } from "./components/SettingsModal";
+import { LEGACY_SAVE_KEY, SAVE_KEY_V2, migrateSave } from "./game/core/save.mjs";
 import menuMusicUrl from "../游戏音乐/主菜单/menu_morning_departure_v1.wav?url";
 
-const SAVE_KEY = "hero-adventure-save-v1";
 const SETTINGS_KEY = "hero-adventure-settings-v1";
 const defaultSettings: GameSettings = { music: true, musicVolume: 45, soundVolume: 70, controls: "modern" };
 
 function readSave(): SaveData | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? (JSON.parse(raw) as SaveData) : null;
+    const raw = localStorage.getItem(SAVE_KEY_V2) ?? localStorage.getItem(LEGACY_SAVE_KEY);
+    if (!raw) return null;
+    const migrated = migrateSave(JSON.parse(raw)) as SaveData | null;
+    if (migrated) localStorage.setItem(SAVE_KEY_V2, JSON.stringify(migrated));
+    return migrated;
   } catch {
     return null;
   }
@@ -63,7 +66,8 @@ export default function Home() {
 
   const begin = (fresh: boolean) => {
     if (fresh) {
-      localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(SAVE_KEY_V2);
+      localStorage.removeItem(LEGACY_SAVE_KEY);
       setSave(null);
     }
     setConfirmNew(false);
@@ -79,7 +83,7 @@ export default function Home() {
         settings={settings}
         onSettings={() => setSettingsOpen(true)}
         onSave={(next) => {
-          localStorage.setItem(SAVE_KEY, JSON.stringify(next));
+          localStorage.setItem(SAVE_KEY_V2, JSON.stringify(next));
           setSave(next);
         }}
         onExit={() => setScreen("menu")}
