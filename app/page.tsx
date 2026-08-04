@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import GameCanvas, { type Difficulty, type GameMode, type SaveData } from "./game/GameCanvas";
+import SettingsModal, { type GameSettings } from "./components/SettingsModal";
+
+const SAVE_KEY = "hero-adventure-save-v1";
+const SETTINGS_KEY = "hero-adventure-settings-v1";
+
+const defaultSettings: GameSettings = { music: true, musicVolume: 45, soundVolume: 70 };
+
+function readSave(): SaveData | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? (JSON.parse(raw) as SaveData) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function Home() {
+  const [screen, setScreen] = useState<"menu" | "setup" | "game">("menu");
+  const [mode, setMode] = useState<GameMode>("single");
+  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
+  const [save, setSave] = useState<SaveData | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(defaultSettings);
+
+  useEffect(() => {
+    setSave(readSave());
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) setSettings({ ...defaultSettings, ...JSON.parse(raw) });
+    } catch {
+      // Keep safe defaults when browser storage is unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings]);
+
+  const saveSummary = useMemo(() => {
+    if (!save) return "尚未踏上旅途";
+    return `Lv.${save.player1.level} · ${save.cleared ? "森林已净化" : "晨曦低语森林"}`;
+  }, [save]);
+
+  const begin = (fresh: boolean) => {
+    if (fresh) {
+      localStorage.removeItem(SAVE_KEY);
+      setSave(null);
+    }
+    setConfirmNew(false);
+    setScreen("setup");
+  };
+
+  if (screen === "game") {
+    return (
+      <GameCanvas
+        mode={mode}
+        difficulty={difficulty}
+        initialSave={save}
+        settings={settings}
+        onSettings={() => setSettingsOpen(true)}
+        onSave={(next) => {
+          localStorage.setItem(SAVE_KEY, JSON.stringify(next));
+          setSave(next);
+        }}
+        onExit={() => setScreen("menu")}
+        settingsOpen={settingsOpen}
+        closeSettings={() => setSettingsOpen(false)}
+        updateSettings={setSettings}
+      />
+    );
+  }
+
+  if (screen === "setup") {
+    return (
+      <main className="shell setup-screen">
+        <div className="forest-haze" />
+        <section className="setup-card panel">
+          <button className="back-button" onClick={() => setScreen("menu")}>← 返回</button>
+          <p className="eyebrow">第一章 · 出征准备</p>
+          <h1>选择冒险方式</h1>
+          <div className="choice-grid two">
+            <button className={mode === "single" ? "choice active" : "choice"} onClick={() => setMode("single")}>
+              <span className="choice-icon">♞</span>
+              <strong>单人冒险</strong>
+              <small>独自操控一名勇者</small>
+            </button>
+            <button className={mode === "coop" ? "choice active" : "choice"} onClick={() => setMode("coop")}>
+              <span className="choice-icon">♞♞</span>
+              <strong>同机双人</strong>
+              <small>一台电脑，两套按键</small>
+            </button>
+          </div>
+          <h2>难度</h2>
+          <div className="choice-grid three">
+            {(["easy", "normal", "hard"] as Difficulty[]).map((item) => (
+              <button key={item} className={difficulty === item ? "difficulty active" : "difficulty"} onClick={() => setDifficulty(item)}>
+                <strong>{item === "easy" ? "轻松" : item === "normal" ? "普通" : "挑战"}</strong>
+                <small>{item === "easy" ? "专注探索" : item === "normal" ? "推荐体验" : "更强敌人"}</small>
+              </button>
+            ))}
+          </div>
+          <button className="primary wide" onClick={() => setScreen("game")}>进入晨曦森林</button>
+          <p className="setup-tip">单人：A/D移动 · W跳跃 · J攻击 · K闪避 · U/I/O技能</p>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="shell menu-screen">
+      <div className="sun" />
+      <div className="mountains far" />
+      <div className="mountains near" />
+      <div className="forest-line" />
+      <section className="title-area">
+        <p className="eyebrow">第一章可玩测试版</p>
+        <h1><span>勇者</span>大冒险</h1>
+        <p className="subtitle">踏入低语森林，斩断蔓延的腐化</p>
+      </section>
+      <section className="menu-card panel">
+        <button className="primary" disabled={!save} onClick={() => { if (save) { setMode(save.mode ?? "single"); setDifficulty(save.difficulty ?? "normal"); setScreen("game"); } }}>
+          <span>继续游戏</span><small>{saveSummary}</small>
+        </button>
+        <button className="secondary" onClick={() => save ? setConfirmNew(true) : begin(true)}>
+          <span>新游戏</span><small>从第一章重新开始</small>
+        </button>
+        <button className="secondary" onClick={() => setSettingsOpen(true)}>
+          <span>设置</span><small>音乐与音效</small>
+        </button>
+        <button className="locked" disabled><span>在线双人</span><small>正式版前开放</small></button>
+      </section>
+      <footer>键盘 · 触屏 · 同机双人</footer>
+
+      {confirmNew && (
+        <div className="modal-backdrop">
+          <section className="modal panel">
+            <p className="eyebrow warning">重新开始</p>
+            <h2>清除现有冒险进度？</h2>
+            <p>等级、装备与第一章进度将被清除，音量设置会保留。</p>
+            <div className="modal-actions">
+              <button className="secondary" onClick={() => setConfirmNew(false)}>取消</button>
+              <button className="danger" onClick={() => begin(true)}>确认新游戏</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {settingsOpen && <SettingsModal settings={settings} update={setSettings} close={() => setSettingsOpen(false)} />}
+    </main>
+  );
+}
