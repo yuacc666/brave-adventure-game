@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import GameCanvas, { type Difficulty, type GameMode, type SaveData } from "./game/GameCanvas";
 import SettingsModal, { type GameSettings } from "./components/SettingsModal";
 
 const SAVE_KEY = "hero-adventure-save-v1";
 const SETTINGS_KEY = "hero-adventure-settings-v1";
+const menuMusicUrl = new URL("../游戏音乐/主菜单/menu_morning_departure_v1.wav", import.meta.url).href;
 
-const defaultSettings: GameSettings = { music: true, musicVolume: 45, soundVolume: 70 };
+const defaultSettings: GameSettings = { music: true, musicVolume: 45, soundVolume: 70, controls: "modern" };
 
 function readSave(): SaveData | null {
   if (typeof window === "undefined") return null;
@@ -27,6 +28,7 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(defaultSettings);
+  const menuMusicRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     setSave(readSave());
@@ -41,6 +43,16 @@ export default function Home() {
   useEffect(() => {
     if (typeof window !== "undefined") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
+
+  useEffect(() => {
+    if (!menuMusicRef.current) { const audio=new Audio(menuMusicUrl);audio.loop=true;menuMusicRef.current=audio; }
+    const audio=menuMusicRef.current;audio.volume=Math.min(1,settings.musicVolume/100*.62);
+    const shouldPlay=screen!=="game"&&settings.music;
+    const start=()=>{if(shouldPlay)void audio.play().catch(()=>undefined)};
+    if(!shouldPlay)audio.pause();else start();
+    window.addEventListener("pointerdown",start,{once:true});window.addEventListener("keydown",start,{once:true});
+    return()=>{window.removeEventListener("pointerdown",start);window.removeEventListener("keydown",start);if(screen==="game")audio.pause();};
+  },[screen,settings.music,settings.musicVolume]);
 
   const saveSummary = useMemo(() => {
     if (!save) return "尚未踏上旅途";
@@ -106,7 +118,7 @@ export default function Home() {
             ))}
           </div>
           <button className="primary wide" onClick={() => setScreen("game")}>进入晨曦森林</button>
-          <p className="setup-tip">单人：A/D移动 · W跳跃 · J攻击 · K闪避 · U/I/O技能</p>
+          <p className="setup-tip">单人：A/D移动 · {settings.controls === "classic" ? "K跳跃 · Shift闪避" : "W跳跃 · K闪避"} · J攻击 · S拾取 · 1–4技能</p>
         </section>
       </main>
     );

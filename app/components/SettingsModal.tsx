@@ -1,6 +1,6 @@
 "use client";
 
-export type GameSettings = { music: boolean; musicVolume: number; soundVolume: number };
+export type GameSettings = { music: boolean; musicVolume: number; soundVolume: number; controls: "modern" | "classic" };
 
 export default function SettingsModal({ settings, update, close }: { settings: GameSettings; update: (value: GameSettings) => void; close: () => void }) {
   return (
@@ -20,6 +20,11 @@ export default function SettingsModal({ settings, update, close }: { settings: G
           <span>音效音量</span><output>{settings.soundVolume}%</output>
           <input aria-label="音效音量" type="range" min="0" max="100" value={settings.soundVolume} onChange={(e) => update({ ...settings, soundVolume: Number(e.target.value) })} />
         </label>
+        <h2>操作预设</h2>
+        <div className="choice-grid two control-presets">
+          <button className={settings.controls === "modern" ? "difficulty active" : "difficulty"} onClick={() => update({ ...settings, controls: "modern" })}><strong>改良操作</strong><small>W 跳跃 · K 闪避</small></button>
+          <button className={settings.controls === "classic" ? "difficulty active" : "difficulty"} onClick={() => update({ ...settings, controls: "classic" })}><strong>经典 4399</strong><small>K 跳跃 · Shift 闪避</small></button>
+        </div>
         <button className="primary wide" onClick={close}>返回冒险</button>
       </section>
     </div>
