@@ -44,3 +44,10 @@ next-env.d.ts
 /dev.out.log
 /dev.err.log
 /tsconfig.tsbuildinfo
+
+# local development helpers and delivery artifacts
+/dev2.log
+/skills/
+/scripts/build-latest-design-doc.py
+/项目文档/
+/勇者大冒险-GitHub上传包-*.zip
