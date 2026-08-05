@@ -56,3 +56,30 @@ test("enemy and boss attack modules are data driven", async()=>{
   for(const name of ["弹身扑击","晨露胶痕","撕咬","伏低冲刺","抛物线孢子","甲壳震顶","苔角冲撞","菌盾反击","菌矛突刺","赤冠震荡","木臂横扫","双臂砸地","核心直线脉冲","藤蔓缠地","鹿角散射孢枝","根核爆震"]) assert.match(specs,new RegExp(name));
   assert.match(specs,/cooldown:\s*13/);assert.match(specs,/prep:\s*2/);assert.match(specs,/easy:\{hp:\.82,damage:\.75/);
 });
+
+test("runtime uses the approved hero and enemy atlases instead of placeholder blocks",async()=>{
+  const [game,art]=await Promise.all([
+    readFile(new URL("../app/game/GameCanvas.tsx",import.meta.url),"utf8"),
+    readFile(new URL("../app/game/core/art-specs.ts",import.meta.url),"utf8"),
+  ]);
+  assert.match(game,/ch01_hero_actions_v2\.png\?url/);assert.match(game,/ch01_enemies_atlas_v1\.png\?url/);assert.match(game,/ch01_spore_archer_v1\.png\?url/);
+  assert.match(game,/drawAtlasFrame\(hero/);assert.match(game,/drawAtlasFrame\(image/);assert.doesNotMatch(game,/const body=e\.kind===\"boss\"/);
+  assert.match(art,/columns:\s*4[\s\S]*rows:\s*3/);assert.match(art,/dodge:11/);assert.match(art,/boss:\[10,11\]/);assert.match(art,/SPORE_ATLAS = \{ columns:2, rows:2/);
+});
+
+test("visible level geometry and collision share one source of truth",async()=>{
+  const [game,level,css]=await Promise.all([
+    readFile(new URL("../app/game/GameCanvas.tsx",import.meta.url),"utf8"),
+    readFile(new URL("../app/game/core/level.ts",import.meta.url),"utf8"),
+    readFile(new URL("../app/globals.css",import.meta.url),"utf8"),
+  ]);
+  assert.match(game,/const colliders=.*LEVEL_COLLIDERS/);assert.match(game,/LEVEL_COLLIDERS\.forEach\(drawLevelGeometry\)/);assert.doesNotMatch(game,/baseColliders/);
+  for(const kind of ["ground","moss-platform","ruin-wall"])assert.match(level,new RegExp(`visual:\"${kind}\"`));
+  assert.match(game,/maxSubstep:4/);assert.match(game,/playerBody/);assert.match(game,/enemyHurtbox/);assert.match(css,/177\.7778vh/);assert.match(css,/56\.25vw/);
+});
+
+test("combat presentation and recovery controls are fully wired",async()=>{
+  const game=await readFile(new URL("../app/game/GameCanvas.tsx",import.meta.url),"utf8");
+  for(const token of ["drawTelegraph","drawHazard","drawEffect","hitStop","hurtFlash","KeyQ","KeyE","盾反！","backPowder","resolveHardPair"])assert.match(game,new RegExp(token.replace(/[!]/g,"\\!")));
+  assert.match(game,/window\.addEventListener\(\"blur\",blur\)/);assert.match(game,/playSfx\(dodgeSoundUrl/);assert.match(game,/forestMusicUrl/);assert.match(game,/bossMusicUrl/);
+});

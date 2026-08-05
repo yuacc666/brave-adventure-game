@@ -124,7 +124,7 @@ export default function Home() {
             ))}
           </div>
           <button className="primary wide" onClick={() => setScreen("game")}>进入晨曦森林</button>
-          <p className="setup-tip">单人：A/D移动 · {settings.controls === "classic" ? "K跳跃 · Shift闪避" : "W跳跃 · K闪避"} · J攻击 · S拾取 · 1–4技能</p>
+          <p className="setup-tip">单人：A/D移动 · {settings.controls === "classic" ? "K跳跃 · Shift闪避" : "W跳跃 · K闪避"} · J攻击 · S拾取 · 1–4技能 · Q/E药水</p>
         </section>
       </main>
     );
